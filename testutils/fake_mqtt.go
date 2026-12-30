@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"math/rand"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -152,10 +153,8 @@ func (broker *FakeMQTTBroker) Subscribe(client *FakeMQTTClient, topic string) {
 	if !found {
 		broker.subscriptions[topic] = SubscriptionList{client}
 	} else {
-		for _, c := range subs {
-			if c == client {
-				return
-			}
+		if slices.Contains(subs, client) {
+			return
 		}
 		broker.subscriptions[topic] = append(subs, client)
 	}
@@ -330,7 +329,7 @@ func NewFakeMQTTFixture(t *testing.T) *FakeMQTTFixture {
 // Shuffles slice of messages
 // Sometimes it's quite useful to make MQTT related tests more representable
 func ShuffleMessages(arr []wbgong.MQTTMessage) {
-	r := rand.New(rand.NewSource(time.Now().UnixNano()))
+	r := rand.New(rand.NewSource(time.Now().UnixNano())) //nolint:gosec // not used for security purposes
 
 	for i := len(arr) - 1; i > 0; i-- {
 		j := r.Intn(i)

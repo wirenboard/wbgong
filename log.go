@@ -17,7 +17,7 @@ var (
 	Debug *log.Logger
 	// we want debug flag access to be FAST so we use sync.atomic
 	// to access it
-	debuggingEnabled int32
+	debuggingEnabled atomic.Bool
 	useSyslog        = false
 	keepDebug        = false
 	debugMutex       sync.Mutex
@@ -39,16 +39,12 @@ func MakeSyslogger(priority syslog.Priority, prefix string) *log.Logger {
 }
 
 func SetDebuggingEnabled(enable bool) {
-	if enable {
-		atomic.StoreInt32(&debuggingEnabled, 1)
-	} else {
-		atomic.StoreInt32(&debuggingEnabled, 0)
-	}
+	debuggingEnabled.Store(enable)
 	updateDebugLogger()
 }
 
 func DebuggingEnabled() bool {
-	return atomic.LoadInt32(&debuggingEnabled) != 0
+	return debuggingEnabled.Load()
 }
 
 func SetDebugLogger(logger *log.Logger, keep bool) {

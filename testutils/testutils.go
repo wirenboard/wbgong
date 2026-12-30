@@ -1,7 +1,9 @@
 package testutils
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"regexp"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/stretchr/objx"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 	"github.com/wirenboard/wbgong"
@@ -25,7 +28,8 @@ const (
 )
 
 func init() {
-	wbgong.Init("./wbgo.so")
+	// Init logs the error itself
+	_ = wbgong.Init("./wbgo.so")
 }
 
 var testStartTime = time.Date(2015, 2, 27, 19, 33, 17, 0, time.UTC)
@@ -33,7 +37,7 @@ var testStartTime = time.Date(2015, 2, 27, 19, 33, 17, 0, time.UTC)
 // WaitFor waits for the function specified by pred to return true.
 // The test fails if it takes too long.
 func WaitFor(t *testing.T, pred func() bool) {
-	for n := 0; n < WAIT_COUNT; n++ {
+	for range WAIT_COUNT {
 		if pred() {
 			return
 		}
@@ -177,7 +181,6 @@ func (rec *Recorder) verify(sortLogs bool, msg string, logs []any) {
 	}
 
 	actualLogs := make([]any, 0, len(logs))
-	logs = logs[:]
 	for n, expectedItem := range logs {
 		timer := time.NewTimer(REC_ITEM_TIMEOUT_MS * time.Millisecond)
 		select {
@@ -259,7 +262,7 @@ func (rec *Recorder) SkipTill(logItem string) {
 // shown when the test fails. Note that a part at the end
 // of output that is not newline-terminated is not displayed.
 type TestLog struct {
-	sync.Mutex
+	mu       sync.Mutex
 	buf      []byte
 	acc      []byte
 	t        *testing.T
@@ -272,8 +275,8 @@ func NewTestLog(t *testing.T) *TestLog {
 }
 
 func (tl *TestLog) Write(p []byte) (n int, err error) {
-	tl.Lock()
-	defer tl.Unlock()
+	tl.mu.Lock()
+	defer tl.mu.Unlock()
 	tl.pristine = false
 	tl.acc = append(tl.acc, p...)
 	s := 0
@@ -292,16 +295,16 @@ func (tl *TestLog) Write(p []byte) (n int, err error) {
 }
 
 func (tl *TestLog) VerifyPristine(msg string) {
-	tl.Lock()
-	defer tl.Unlock()
+	tl.mu.Lock()
+	defer tl.mu.Unlock()
 	if !tl.pristine {
 		tl.t.Fatal(msg)
 	}
 }
 
 func (tl *TestLog) VerifyUsed(msg string) {
-	tl.Lock()
-	defer tl.Unlock()
+	tl.mu.Lock()
+	defer tl.mu.Unlock()
 	if tl.pristine {
 		tl.t.Fatal(msg)
 	}
@@ -310,8 +313,8 @@ func (tl *TestLog) VerifyUsed(msg string) {
 
 func (tl *TestLog) WaitForMessages() {
 	WaitFor(tl.t, func() (r bool) {
-		tl.Lock()
-		defer tl.Unlock()
+		tl.mu.Lock()
+		defer tl.mu.Unlock()
 		r = !tl.pristine
 		tl.pristine = true
 		return
@@ -359,24 +362,34 @@ func WaitForWarnings(t *testing.T) {
 // makes it the current directory. In case of an error, makes the test
 // fail. Returns the path to the temporary directory and cleanup
 // function that removes the directory and changes back to the directory
-// that was current before SetupTempDir was called.
+// that was current before SetupTempDir was called. If that directory
+// doesn't exist anymore, the current directory is left as is, so nested
+// temporary directories may be cleaned up in any order.
 func SetupTempDir(t *testing.T) (path string, cleanup func()) {
-	wd, err := os.Getwd()
-	if err != nil {
-		require.FailNow(t, "couldn't get the current directory")
-		return "", nil // never reached
+	path, cleanupErr := setupTempDir(t)
+	return path, func() {
+		assert.NoError(t, cleanupErr(), "couldn't clean up temporary directory")
 	}
+}
+
+// setupTempDir does the same as SetupTempDir, but its cleanup function
+// returns an error instead of failing the test, which makes it safe
+// to call after the test has completed.
+func setupTempDir(t *testing.T) (path string, cleanup func() error) {
+	wd, err := os.Getwd()
+	require.NoError(t, err, "couldn't get the current directory")
 
 	dir, err := os.MkdirTemp("", "wbgongtest")
-	if err != nil {
-		require.FailNow(t, "couldn't create temporary directory")
-		return "", nil // never reached
-	}
+	require.NoError(t, err, "couldn't create temporary directory")
 
-	os.Chdir(dir)
-	return dir, func() {
-		os.RemoveAll(dir)
-		os.Chdir(wd)
+	require.NoError(t, os.Chdir(dir), "couldn't change to temporary directory")
+	return dir, func() error {
+		rmErr := os.RemoveAll(dir)
+		cdErr := os.Chdir(wd)
+		if errors.Is(cdErr, fs.ErrNotExist) {
+			cdErr = nil
+		}
+		return errors.Join(rmErr, cdErr)
 	}
 }
 

@@ -34,7 +34,7 @@ func NewRpcFixture(t *testing.T, app, service, clientName string, rcvr any, meth
 		clientName:      clientName,
 	}
 	f.rpc = wbgong.NewMQTTRPCServer(app, f.Broker.MakeClient(clientName))
-	f.rpc.Register(rcvr)
+	f.Ckf("Register()", f.rpc.Register(rcvr))
 	f.client = f.Broker.MakeClient("tst")
 	f.client.Start()
 	f.rpc.Start()
@@ -51,7 +51,8 @@ func NewRpcFixture(t *testing.T, app, service, clientName string, rcvr any, meth
 }
 
 func (f *RpcFixture) topic(parts ...string) string {
-	prefixParts := []string{"/rpc/v1", f.app, f.service}
+	prefixParts := make([]string, 0, 3+len(parts))
+	prefixParts = append(prefixParts, "/rpc/v1", f.app, f.service)
 	return strings.Join(append(prefixParts, parts...), "/")
 }
 
