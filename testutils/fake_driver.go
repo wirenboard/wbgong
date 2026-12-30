@@ -226,7 +226,9 @@ func (f *FakeDriverFrontend) PushEvent(event wbgong.DriverEvent) {
 	case wbgong.NewExternalDeviceEvent:
 		f.Devices[e.Device.GetId()] = e.Device
 	case wbgong.NewExternalDeviceControlEvent:
-		e.Device.AddControl(e.Control)
+		if err := e.Device.AddControl(e.Control); err != nil {
+			wbgong.Error.Printf("[FakeDriverFrontend] failed to add control: %v", err)
+		}
 	}
 }
 
