@@ -363,8 +363,8 @@ func WaitForWarnings(t *testing.T) {
 // fail. Returns the path to the temporary directory and cleanup
 // function that removes the directory and changes back to the directory
 // that was current before SetupTempDir was called. If that directory
-// doesn't exist anymore, the current directory is left as is, so nested
-// temporary directories may be cleaned up in any order.
+// doesn't exist anymore, the current directory is left as is, so cleaning
+// up an outer temporary directory before the nested one is not an error.
 func SetupTempDir(t *testing.T) (path string, cleanup func()) {
 	path, cleanupErr := setupTempDir(t)
 	return path, func() {
